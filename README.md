@@ -1,5 +1,7 @@
 # TailGuard — Long-Tail Liquidity, VaR/CVaR & Execution Risk Terminal for Solana
 
+> **Live App:** [https://tailguard-solana-drab.vercel.app](https://tailguard-solana-drab.vercel.app) · **Solana Actions Blink:** [`/api/actions/guard`](https://tailguard-solana-drab.vercel.app/api/actions/guard?mint=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN)
+>
 > **Long Tail: Trading & Financial Markets with CoinGecko Data (Superteam Earn Hackathon — Dec 1–15, 2026)**
 >
 > **Track Lens:** *"Are the numbers right, and is the risk handled?"*
