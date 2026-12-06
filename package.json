@@ -13,6 +13,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@x402/core": "^2.33.0",
+    "@x402/evm": "^2.33.0",
+    "@x402/extensions": "^2.33.0",
+    "@x402/svm": "^2.33.0",
     "lucide-react": "^0.468.0",
     "next": "^15.2.0",
     "react": "^19.0.0",

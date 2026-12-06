@@ -123,6 +123,22 @@ node scripts/smoke-test.mjs
 
 ---
 
+## x402 Pay-Per-Call API & MCP Server (Agent Monetization)
+
+In addition to the free interactive web terminal, TailGuard exposes pay-per-call **x402 v2** endpoints with **Bazaar discovery schemas** (accepting USDC on **Solana** & **Base**) plus a standalone **MCP server** (`mcp/tailguard-mcp-server.mjs`):
+
+| Endpoint | Price (USDC) | Purpose |
+|---|---|---|
+| `GET /api/v1/x402/catalog` | Free | Live x402 status, accepted networks, pricing & Bazaar schemas |
+| `GET /api/v1/x402/scanner` | `$0.01` | Trending Solana DEX pool risk scanner |
+| `GET /api/v1/x402/token/[mint]` | `$0.02` | Multi-pool liquidity, 168h VaR/CVaR, slippage curve & Jupiter check |
+| `POST /api/v1/x402/portfolio` | `$0.03` | Live wallet scan, correlation matrix, Euler risk & SOL crash stress tests |
+
+- Developer Portal: `/developers`
+- Optional `$19/mo` USDC subscription webhook: `POST /api/v1/billing/helio-webhook` (mints stateless HMAC `tg_live_...` keys accepted via `x-tailguard-api-key`).
+
+---
+
 ## Built for Long Tail Hackathon (Dec 1–15, 2026)
 
 100% new codebase written from scratch during the Dec 1–15, 2026 hackathon build window.

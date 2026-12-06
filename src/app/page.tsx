@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   Briefcase,
+  Code2,
   Crosshair,
   ExternalLink,
   Radar,
@@ -130,6 +132,15 @@ export default function TailGuardPage() {
               <span>Data by CoinGecko API</span>
               <ExternalLink className="h-3 w-3" />
             </a>
+
+            {/* Paid x402 / MCP Developer Portal Link */}
+            <Link
+              href="/developers"
+              className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/10 px-3 py-1 text-[11px] font-semibold text-cyan-300 transition hover:border-cyan-400 hover:bg-cyan-500/20"
+            >
+              <Code2 className="h-3 w-3" />
+              <span>API / x402</span>
+            </Link>
 
             {/* Solana Wallet Connect Button */}
             <WalletButton
