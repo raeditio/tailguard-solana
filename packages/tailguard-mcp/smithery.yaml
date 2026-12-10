@@ -1,0 +1,27 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      tailguardApiKey:
+        type: string
+        title: TailGuard API Key
+        description: Optional tg_live_... subscription or prepaid USDC key from /developers.
+      x402PaymentSignature:
+        type: string
+        title: x402 Payment Signature
+        description: Optional x402 USDC payment signature header (Solana or Base).
+      tailguardApiBaseUrl:
+        type: string
+        title: TailGuard Base URL
+        default: https://tailguard-solana-drab.vercel.app
+  commandFunction: |-
+    (config) => ({
+      command: "npx",
+      args: ["-y", "tailguard-mcp"],
+      env: {
+        ...(config.tailguardApiKey ? { TAILGUARD_API_KEY: config.tailguardApiKey } : {}),
+        ...(config.x402PaymentSignature ? { X402_PAYMENT_SIGNATURE: config.x402PaymentSignature } : {}),
+        ...(config.tailguardApiBaseUrl ? { TAILGUARD_API_BASE_URL: config.tailguardApiBaseUrl } : {})
+      }
+    })

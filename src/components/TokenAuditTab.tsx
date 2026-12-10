@@ -85,10 +85,14 @@ interface BlinkActionPayload {
   message?: string;
 }
 
+const SOL_MINT_ADDR = "So11111111111111111111111111111111111111112";
+const USDC_MINT_ADDR = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
 export interface TokenAuditTabProps {
   mint: string;
   tradeSizeUsd: number;
   maxSlippagePct: number;
+  connectedAddress?: string | null;
   onMintChange: (mint: string) => void;
   onTradeSizeChange: (val: number) => void;
   onMaxSlippageChange: (val: number) => void;
@@ -98,6 +102,7 @@ export function TokenAuditTab({
   mint,
   tradeSizeUsd,
   maxSlippagePct,
+  connectedAddress,
   onMintChange,
   onTradeSizeChange,
   onMaxSlippageChange,
@@ -116,6 +121,17 @@ export function TokenAuditTab({
   );
   const [blinkError, setBlinkError] = useState<string | null>(null);
   const [showRawBlinkJson, setShowRawBlinkJson] = useState(false);
+
+  const [swapSide, setSwapSide] = useState<"buy" | "sell">("buy");
+  const [swapAmount, setSwapAmount] = useState<string>("0.25");
+  const [swapLoading, setSwapLoading] = useState(false);
+  const [swapError, setSwapError] = useState<string | null>(null);
+  const [swapResult, setSwapResult] = useState<{
+    signature?: string;
+    priceImpactPct: number;
+    routeLabels: string[];
+    platformFeeBpsApplied: number;
+  } | null>(null);
 
   useEffect(() => {
     setMintInput(mint);
@@ -807,6 +823,238 @@ export function TokenAuditTab({
               </div>
             </div>
           </div>
+
+          {/* Risk-Gated Swap via Jupiter */}
+          {(() => {
+            const isSol = mint === SOL_MINT_ADDR;
+            const inputMint =
+              swapSide === "buy"
+                ? isSol
+                  ? USDC_MINT_ADDR
+                  : SOL_MINT_ADDR
+                : mint;
+            const outputMint =
+              swapSide === "buy"
+                ? mint
+                : isSol
+                  ? USDC_MINT_ADDR
+                  : SOL_MINT_ADDR;
+            const inputSymbol =
+              swapSide === "buy"
+                ? isSol
+                  ? "USDC"
+                  : "SOL"
+                : data.token.symbol;
+            const outputSymbol =
+              swapSide === "buy"
+                ? data.token.symbol
+                : isSol
+                  ? "USDC"
+                  : "SOL";
+            const jupExternalUrl = `https://jup.ag/swap/${inputMint}-${outputMint}`;
+
+            const handleExecuteSwap = async () => {
+              if (!connectedAddress) return;
+              const numericAmount = Number(swapAmount);
+              if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+                setSwapError("Enter a positive swap amount.");
+                return;
+              }
+              setSwapLoading(true);
+              setSwapError(null);
+              setSwapResult(null);
+              try {
+                const res = await fetch("/api/swap", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    inputMint,
+                    outputMint,
+                    amountUi: numericAmount,
+                    maxSlippagePct,
+                    userPublicKey: connectedAddress,
+                  }),
+                });
+                const json = (await res.json()) as {
+                  swapTransaction?: string;
+                  priceImpactPct?: number;
+                  routeLabels?: string[];
+                  platformFeeBpsApplied?: number;
+                  error?: string;
+                };
+                if (!res.ok || !json.swapTransaction) {
+                  throw new Error(json.error || `Swap build failed (HTTP ${res.status})`);
+                }
+
+                const binaryStr = atob(json.swapTransaction);
+                const txBytes = new Uint8Array(binaryStr.length);
+                for (let i = 0; i < binaryStr.length; i += 1) {
+                  txBytes[i] = binaryStr.charCodeAt(i);
+                }
+
+                const w = window as unknown as {
+                  phantom?: { solana?: { signAndSendTransaction?: (tx: unknown) => Promise<{ signature: string }> } };
+                  solflare?: { signAndSendTransaction?: (tx: unknown) => Promise<{ signature: string }> };
+                  solana?: { signAndSendTransaction?: (tx: unknown) => Promise<{ signature: string }> };
+                };
+                const provider = w.phantom?.solana ?? w.solflare ?? w.solana;
+                if (!provider?.signAndSendTransaction) {
+                  throw new Error(
+                    "Connected wallet does not expose signAndSendTransaction. Use Open on Jupiter instead."
+                  );
+                }
+
+                const txObj = { serialize: () => txBytes };
+                const sent = await provider.signAndSendTransaction(txObj);
+                setSwapResult({
+                  signature: sent?.signature,
+                  priceImpactPct: json.priceImpactPct ?? 0,
+                  routeLabels: json.routeLabels ?? [],
+                  platformFeeBpsApplied: json.platformFeeBpsApplied ?? 0,
+                });
+              } catch (err) {
+                setSwapError(
+                  err instanceof Error ? err.message : "Swap failed or rejected."
+                );
+              } finally {
+                setSwapLoading(false);
+              }
+            };
+
+            return (
+              <div className="rounded-xl border border-slate-800 bg-[#0d131d] p-5">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Route className="h-4 w-4 text-cyan-400" />
+                      <h3 className="text-sm font-semibold text-slate-100">
+                        Risk-Gated Swap via Jupiter
+                      </h3>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${verdictBadgeClasses(data.assessment.verdict)}`}
+                      >
+                        Gate: {data.assessment.verdict}
+                      </span>
+                      <span className="rounded-full border border-slate-700 bg-[#070b11] px-2 py-0.5 font-mono text-[10px] text-slate-400">
+                        Max Slippage: {maxSlippagePct}%
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Re-checks TailGuard liquidity gates server-side before building a Jupiter v1 swap transaction.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-slate-700 bg-[#070b11] p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSwapSide("buy");
+                          setSwapAmount(isSol ? "100" : "0.25");
+                          setSwapError(null);
+                        }}
+                        className={`rounded-md px-2.5 py-1 font-medium transition ${
+                          swapSide === "buy"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        Buy {data.token.symbol} with {isSol ? "USDC" : "SOL"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSwapSide("sell");
+                          setSwapAmount("100");
+                          setSwapError(null);
+                        }}
+                        className={`rounded-md px-2.5 py-1 font-medium transition ${
+                          swapSide === "sell"
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        Sell {data.token.symbol} → {isSol ? "USDC" : "SOL"}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center rounded-lg border border-slate-700 bg-[#070b11] px-2.5 py-1">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={swapAmount}
+                        onChange={(e) => setSwapAmount(e.target.value)}
+                        aria-label="Swap amount"
+                        className="w-20 bg-transparent font-mono text-xs text-slate-100 focus:outline-none"
+                      />
+                      <span className="ml-1 font-mono text-[11px] text-slate-400">
+                        {inputSymbol}
+                      </span>
+                    </div>
+
+                    {connectedAddress ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleExecuteSwap()}
+                        disabled={swapLoading}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        <Zap className="h-3.5 w-3.5" />
+                        <span>
+                          {swapLoading
+                            ? "Building..."
+                            : `Sign & Swap (${inputSymbol} → ${outputSymbol})`}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">
+                        Connect wallet in header to sign in-app
+                      </span>
+                    )}
+
+                    <a
+                      href={jupExternalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#070b11] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/50 hover:text-cyan-300"
+                    >
+                      <span>Open on Jupiter</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+
+                {swapError && (
+                  <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                    {swapError}
+                  </div>
+                )}
+
+                {swapResult && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                    <span>
+                      Swap submitted · Impact {swapResult.priceImpactPct.toFixed(2)}%
+                      {swapResult.routeLabels.length > 0
+                        ? ` · Route: ${swapResult.routeLabels.join(" → ")}`
+                        : ""}
+                    </span>
+                    {swapResult.signature && (
+                      <a
+                        href={`https://solscan.io/tx/${swapResult.signature}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-mono underline hover:text-white"
+                      >
+                        <span>View on Solscan</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Solana Actions / Blink Card Preview */}
           <div className="rounded-xl border border-slate-800 bg-[#0d131d] p-5">

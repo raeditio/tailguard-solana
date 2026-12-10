@@ -1,0 +1,40 @@
+{
+  "name": "tailguard-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for TailGuard Solana: real-time DEX liquidity depth, slippage curves, Historical VaR/CVaR, SOL-crash stress tests, and x402 USDC pay-per-call risk audits.",
+  "type": "module",
+  "bin": {
+    "tailguard-mcp": "./bin/tailguard-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "smithery.yaml"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "solana",
+    "defi",
+    "risk",
+    "var",
+    "slippage",
+    "x402",
+    "usdc",
+    "coingecko"
+  ],
+  "license": "MIT",
+  "homepage": "https://tailguard-solana-drab.vercel.app/developers",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/raeditio/tailguard-solana.git",
+    "directory": "packages/tailguard-mcp"
+  },
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.0"
+  }
+}

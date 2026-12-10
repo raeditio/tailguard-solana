@@ -213,6 +213,7 @@ export default function TailGuardPage() {
             mint={selectedMint}
             tradeSizeUsd={tradeSizeUsd}
             maxSlippagePct={maxSlippagePct}
+            connectedAddress={connectedAddress}
             onMintChange={setSelectedMint}
             onTradeSizeChange={setTradeSizeUsd}
             onMaxSlippageChange={setMaxSlippagePct}

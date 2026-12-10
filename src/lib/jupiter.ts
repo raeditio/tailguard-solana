@@ -1,4 +1,5 @@
 import { SOL_MINT, USDC_MINT, getMultiTokenInfo } from "./coingecko";
+import { isValidSolanaAddress } from "./solana";
 import type { JupiterComparison } from "./types";
 
 const JUPITER_QUOTE_URL = "https://api.jup.ag/swap/v1/quote";
@@ -6,6 +7,43 @@ const JUPITER_SWAP_URL = "https://api.jup.ag/swap/v1/swap";
 const JUPITER_TIMEOUT_MS = 10_000;
 const USDC_DECIMALS = 6;
 const SOL_DECIMALS = 9;
+
+export interface JupiterFeeConfig {
+  platformFeeBps: number;
+  feeAccountUsdc: string | null;
+  feeAccountSol: string | null;
+  feeAccountDefault: string | null;
+}
+
+export function getJupiterFeeConfig(): JupiterFeeConfig {
+  const rawBps = Number(process.env.JUPITER_PLATFORM_FEE_BPS ?? "0");
+  const platformFeeBps = Number.isFinite(rawBps)
+    ? Math.max(0, Math.min(200, Math.floor(rawBps)))
+    : 0;
+
+  const parseValid = (val: string | undefined): string | null => {
+    const trimmed = val?.trim() ?? "";
+    return trimmed && isValidSolanaAddress(trimmed) ? trimmed : null;
+  };
+
+  return {
+    platformFeeBps,
+    feeAccountUsdc: parseValid(process.env.JUPITER_FEE_ACCOUNT_USDC),
+    feeAccountSol: parseValid(process.env.JUPITER_FEE_ACCOUNT_SOL),
+    feeAccountDefault: parseValid(process.env.JUPITER_FEE_ACCOUNT),
+  };
+}
+
+export function resolveFeeAccountForMint(outputMint: string): string | null {
+  const cfg = getJupiterFeeConfig();
+  if (outputMint === USDC_MINT && cfg.feeAccountUsdc) {
+    return cfg.feeAccountUsdc;
+  }
+  if (outputMint === SOL_MINT && cfg.feeAccountSol) {
+    return cfg.feeAccountSol;
+  }
+  return cfg.feeAccountDefault;
+}
 
 interface JupiterRoutePlanStep {
   swapInfo?: {
@@ -60,7 +98,7 @@ function getJupiterHeaders(includeJsonContentType = false): Record<string, strin
  * using BigInt arithmetic so high-decimal or micro-priced tokens never overflow
  * Number.MAX_SAFE_INTEGER.
  */
-function uiAmountToAtomicBigInt(uiAmount: number, decimals: number): bigint {
+export function uiAmountToAtomicBigInt(uiAmount: number, decimals: number): bigint {
   if (!Number.isFinite(uiAmount) || uiAmount <= 0) {
     return BigInt(0);
   }
@@ -117,12 +155,16 @@ async function fetchJupiterQuote(params: {
   outputMint: string;
   amountAtomic: string;
   slippageBps: number;
+  platformFeeBps?: number;
 }): Promise<JupiterQuoteResponse> {
   const url = new URL(JUPITER_QUOTE_URL);
   url.searchParams.set("inputMint", params.inputMint);
   url.searchParams.set("outputMint", params.outputMint);
   url.searchParams.set("amount", params.amountAtomic);
   url.searchParams.set("slippageBps", String(Math.max(1, Math.floor(params.slippageBps))));
+  if (params.platformFeeBps && params.platformFeeBps > 0) {
+    url.searchParams.set("platformFeeBps", String(Math.floor(params.platformFeeBps)));
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), JUPITER_TIMEOUT_MS);
@@ -293,33 +335,57 @@ export async function buildJupiterSwapTransaction(params: {
   amountAtomic: string;
   slippageBps: number;
   userPublicKey: string;
+  platformFeeBps?: number;
+  feeAccount?: string;
 }): Promise<{
   swapTransaction: string;
   outAmount: string;
   priceImpactPct: number;
   routeLabels: string[];
+  platformFeeBpsApplied: number;
 }> {
+  const feeCfg = getJupiterFeeConfig();
+  const candidateFeeBps =
+    params.platformFeeBps !== undefined
+      ? Math.max(0, Math.min(200, Math.floor(params.platformFeeBps)))
+      : feeCfg.platformFeeBps;
+  const candidateFeeAccount =
+    params.feeAccount?.trim() && isValidSolanaAddress(params.feeAccount.trim())
+      ? params.feeAccount.trim()
+      : resolveFeeAccountForMint(params.outputMint);
+
+  const platformFeeBpsApplied =
+    candidateFeeBps > 0 && candidateFeeAccount ? candidateFeeBps : 0;
+  const effectiveFeeAccount =
+    platformFeeBpsApplied > 0 ? candidateFeeAccount : null;
+
   const quote = await fetchJupiterQuote({
     inputMint: params.inputMint,
     outputMint: params.outputMint,
     amountAtomic: params.amountAtomic,
     slippageBps: params.slippageBps,
+    platformFeeBps: platformFeeBpsApplied > 0 ? platformFeeBpsApplied : undefined,
   });
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), JUPITER_TIMEOUT_MS);
 
   try {
+    const swapPayload: Record<string, unknown> = {
+      quoteResponse: quote,
+      userPublicKey: params.userPublicKey,
+      wrapAndUnwrapSol: true,
+      dynamicComputeUnitLimit: true,
+      prioritizationFeeLamports: "auto",
+    };
+    if (effectiveFeeAccount && platformFeeBpsApplied > 0) {
+      swapPayload.feeAccount = effectiveFeeAccount;
+    }
+
     const response = await fetch(JUPITER_SWAP_URL, {
       method: "POST",
       headers: getJupiterHeaders(true),
-      body: JSON.stringify({
-        quoteResponse: quote,
-        userPublicKey: params.userPublicKey,
-        wrapAndUnwrapSol: true,
-        dynamicComputeUnitLimit: true,
-        prioritizationFeeLamports: "auto",
-      }),
+      body: JSON.stringify(swapPayload),
       cache: "no-store",
       signal: controller.signal,
     });
@@ -352,6 +418,7 @@ export async function buildJupiterSwapTransaction(params: {
       outAmount: String(quote.outAmount),
       priceImpactPct: parseJupiterPriceImpactPct(quote.priceImpactPct) ?? 0,
       routeLabels: extractRouteLabels(quote.routePlan),
+      platformFeeBpsApplied,
     };
   } catch (err) {
     clearTimeout(timeoutId);
